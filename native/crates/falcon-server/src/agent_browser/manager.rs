@@ -292,9 +292,14 @@ impl BrowserManager {
 
         let (notify_tx, mut notify_rx) = mpsc::unbounded_channel::<()>();
         let watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-            if res.is_ok() {
-                let _ = notify_tx.send(());
+            let Ok(event) = res else { return };
+            // Linux 的 inotify 后端会为 OPEN / CLOSE_NOWRITE 产生 Access 事件，而
+            // scan_now 自己就要打开 run 目录和其中的文件；不过滤会形成「扫描 → 事件 →
+            // 扫描」的自触发循环，把 CPU 占满。
+            if matches!(event.kind, notify::EventKind::Access(_)) {
+                return;
             }
+            let _ = notify_tx.send(());
         });
         match watcher {
             Ok(mut w) => {
